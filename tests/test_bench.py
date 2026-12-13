@@ -3,12 +3,15 @@ import json
 import httpx
 
 from freeai_spike.bench import (
+    LEETCODE_TASKS,
     PROGRAMMING_TASKS,
     SUITES,
     TASKS,
+    extract_code,
     percentile,
     run_bench,
     score,
+    score_leetcode,
     summarize,
     verdict,
 )
@@ -59,9 +62,37 @@ def test_settings_reads_freeai_prefixed_env(monkeypatch):
     assert s.base_url == "https://example.test/v1"
 
 
+def test_leetcode_scoring_executes_code():
+    task = LEETCODE_TASKS[0]  # lengthOfLongestSubstring
+    good = _res(
+        content=(
+            "```python\ndef lengthOfLongestSubstring(s):\n"
+            "    seen, start, best = set(), 0, 0\n"
+            "    for i, ch in enumerate(s):\n"
+            "        while ch in seen:\n"
+            "            seen.remove(s[start]); start += 1\n"
+            "        seen.add(ch); best = max(best, i - start + 1)\n"
+            "    return best\n```"
+        )
+    )
+    assert score_leetcode(good, task)
+    assert not score_leetcode(_res(content="def lengthOfLongestSubstring(s):\n    return 1"), task)
+    assert not score_leetcode(_res(content="no code here"), task)
+    assert extract_code("text ```python\nx=1\n``` tail") == "x=1"
+
+
+def test_leetcode_palindrome_accepts_any_valid():
+    task = next(t for t in LEETCODE_TASKS if t["check"] == "palindrome_len")
+    code = "def longestPalindrome(s):\n    return s[:3] if len(s) >= 3 else s[:1]\n"
+    # 'babad' -> 'bab' ok (len3 palindrome); 'cbbd' -> 'cbb' len3 != 2 -> fail overall
+    assert not score_leetcode(_res(content=code), task)
+
+
 def test_tasks_count():
     assert len(TASKS) == 20
     assert len(PROGRAMMING_TASKS) == 20
+    assert len(LEETCODE_TASKS) == 5
+    assert all(t["tests"] and t["func"] for t in LEETCODE_TASKS)
     assert SUITES["mixed"] is TASKS and SUITES["programming"] is PROGRAMMING_TASKS
     assert all(expected for _, expected in PROGRAMMING_TASKS)
 

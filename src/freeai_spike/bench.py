@@ -1,6 +1,8 @@
 """Bench: same tasks x reasoning.effort levels -> latency / pass-rate / verdict."""
 
+import copy
 import math
+import re
 import statistics
 from dataclasses import asdict, dataclass
 
@@ -98,12 +100,132 @@ SUITES: dict[str, list[tuple[str, list[str]]]] = {
     "programming": PROGRAMMING_TASKS,
 }
 
+# LeetCode medium suite: scored by executing the returned code on tests,
+# not by substrings. `check`: eq | anagram_groups | palindrome_len.
+LEETCODE_TASKS: list[dict] = [
+    {
+        "title": "3. Longest Substring Without Repeating Characters",
+        "prompt": (
+            "Реши задачу LeetCode 3 (Medium) на Python. Напиши только код функции "
+            "lengthOfLongestSubstring(s: str) -> int: длина максимальной подстроки без повторяющихся символов. "
+            "Без ввода-вывода и без класса Solution."
+        ),
+        "func": "lengthOfLongestSubstring",
+        "check": "eq",
+        "tests": [(("abcabcbb",), 3), (("bbbbb",), 1), (("pwwkew",), 3), (("",), 0)],
+    },
+    {
+        "title": "49. Group Anagrams",
+        "prompt": (
+            "Реши задачу LeetCode 49 (Medium) на Python. Напиши только код функции "
+            "groupAnagrams(strs: list[str]) -> list[list[str]]: группировка анаграмм. "
+            "Без ввода-вывода и без класса Solution."
+        ),
+        "func": "groupAnagrams",
+        "check": "anagram_groups",
+        "tests": [
+            ((["eat", "tea", "tan", "ate", "nat", "bat"],), [["eat", "tea", "ate"], ["tan", "nat"], ["bat"]]),
+            (([],), []),
+            ((["a"],), [["a"]]),
+        ],
+    },
+    {
+        "title": "322. Coin Change",
+        "prompt": (
+            "Реши задачу LeetCode 322 (Medium) на Python. Напиши только код функции "
+            "coinChange(coins: list[int], amount: int) -> int: минимум монет, -1 если невозможно. "
+            "Без ввода-вывода и без класса Solution."
+        ),
+        "func": "coinChange",
+        "check": "eq",
+        "tests": [(([1, 2, 5], 11), 3), (([2], 3), -1), (([1], 0), 0)],
+    },
+    {
+        "title": "200. Number of Islands",
+        "prompt": (
+            "Реши задачу LeetCode 200 (Medium) на Python. Напиши только код функции "
+            "numIslands(grid: list[list[str]]) -> int: число островов '1' (4-связность). "
+            "Без ввода-вывода и без класса Solution. Сетку не порти безвозвратно — тесты копируют вход."
+        ),
+        "func": "numIslands",
+        "check": "eq",
+        "tests": [
+            (([["1", "1", "1", "0", "0"], ["1", "1", "0", "0", "0"], ["1", "1", "0", "0", "0"],
+               ["0", "0", "0", "1", "1"]],), 2),  # left blob + bottom-right = 2 islands
+            (([["1", "1", "0", "0", "0"], ["1", "1", "0", "0", "0"], ["0", "0", "1", "0", "0"],
+               ["0", "0", "0", "1", "1"]],), 3),
+            (([["0", "0"], ["0", "0"]],), 0),
+        ],
+    },
+    {
+        "title": "5. Longest Palindromic Substring",
+        "prompt": (
+            "Реши задачу LeetCode 5 (Medium) на Python. Напиши только код функции "
+            "longestPalindrome(s: str) -> str: самая длинная палиндромная подстрока. "
+            "Без ввода-вывода и без класса Solution."
+        ),
+        "func": "longestPalindrome",
+        "check": "palindrome_len",
+        "tests": [(("babad",), 3), (("cbbd",), 2), (("a",), 1), (("ac",), 1)],
+    },
+]
+
 
 def score(result: ChatResult, expected: list[str]) -> bool:
     if not result.ok:
         return False
     text = result.content.lower()
     return all(e.lower() in text for e in expected)
+
+
+def extract_code(content: str) -> str:
+    """First fenced block if present, else the raw text."""
+    m = re.search(r"```(?:python)?\s*(.*?)```", content, re.DOTALL | re.IGNORECASE)
+    return (m.group(1) if m else content).strip()
+
+
+def _check_one(kind: str, got: object, args: tuple, expected: object) -> bool:
+    if kind == "eq":
+        return got == expected
+    if kind == "anagram_groups":
+        try:
+            return sorted(sorted(g) for g in got) == sorted(sorted(g) for g in expected)  # type: ignore[arg-type]
+        except TypeError:
+            return False
+    if kind == "palindrome_len":
+        return (
+            isinstance(got, str)
+            and len(got) == expected
+            and got == got[::-1]
+            and got in args[0]
+        )
+    return False
+
+
+def score_leetcode(result: ChatResult, task: dict) -> bool:
+    """Execute the model's function on the task's tests (local spike only:
+    model code runs unsandboxed on this machine, inputs are tiny)."""
+    if not result.ok:
+        return False
+    code = extract_code(result.content)
+    if "def " not in code:
+        return False
+    ns: dict = {}
+    try:
+        exec(code, {}, ns)  # noqa: S102 - intentional, see docstring
+        fn = ns[task["func"]]
+        return all(
+            _check_one(task["check"], fn(*copy.deepcopy(args)), args, expected)
+            for args, expected in task["tests"]
+        )
+    except Exception:  # noqa: BLE001 - any model-code failure = task failed
+        return False
+
+
+def score_task(result: ChatResult, item: tuple | dict) -> bool:
+    if isinstance(item, dict):
+        return score_leetcode(result, item)
+    return score(result, item[1])
 
 
 def percentile(values: list[float], q: float) -> float:
@@ -197,14 +319,16 @@ def run_bench(
     task_ids: list[int] | None = None,
     suite: str = "mixed",
 ) -> tuple[list[dict], list[EffortSummary], tuple[str, list[str]]]:
-    pool = SUITES[suite]
+    pool: list = LEETCODE_TASKS if suite == "leetcode" else SUITES[suite]
     if task_ids is not None:
         indexed = [(i, pool[i]) for i in task_ids]
     else:
         indexed = list(enumerate(pool[:limit] if limit else pool))
     rows: list[dict] = []
     for effort in efforts:
-        for i, (prompt, expected) in indexed:
+        for i, item in indexed:
+            prompt = item["prompt"] if isinstance(item, dict) else item[0]
+            expected = item["title"] if isinstance(item, dict) else item[1]
             res = client.chat(model, prompt, effort=effort)
             rows.append(
                 {
@@ -212,7 +336,7 @@ def run_bench(
                     "raw": None,  # keep JSONL/report small; full payload not needed
                     "task": i,
                     "expected": expected,
-                    "passed": score(res, expected),
+                    "passed": score_task(res, item),
                 }
             )
     summaries = summarize(rows)

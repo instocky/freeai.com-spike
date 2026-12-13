@@ -55,7 +55,9 @@ def probe(model: str = "muse-ember-1.1") -> None:
 def bench(
     model: str = "muse-ember-1.1",
     efforts: str = ",".join(EFFORTS),
-    suite: str = typer.Option("programming", help=f"task suite: {', '.join(SUITES)}"),
+    suite: str = typer.Option(
+        "programming", help=f"task suite: {', '.join(SUITES)}, leetcode"
+    ),
     limit: int = typer.Option(0, help="0 = all tasks in suite"),
     tasks: str = typer.Option("", help="comma task ids, e.g. 5,14,17 (overrides --limit)"),
     out_dir: Path = Path("results"),
@@ -66,8 +68,8 @@ def bench(
     bad = [e for e in effort_list if e not in EFFORTS]
     if bad:
         raise typer.BadParameter(f"unknown efforts: {bad}, allowed: {EFFORTS}")
-    if suite not in SUITES:
-        raise typer.BadParameter(f"unknown suite: {suite}, allowed: {list(SUITES)}")
+    if suite not in SUITES and suite != "leetcode":
+        raise typer.BadParameter(f"unknown suite: {suite}, allowed: {[*SUITES, 'leetcode']}")
 
     with _client() as c:
         rows, summaries, (verdict, reasons) = run_bench(
