@@ -318,6 +318,7 @@ def run_bench(
     limit: int | None = None,
     task_ids: list[int] | None = None,
     suite: str = "mixed",
+    max_tokens: int = 4096,
 ) -> tuple[list[dict], list[EffortSummary], tuple[str, list[str]]]:
     pool: list = LEETCODE_TASKS if suite == "leetcode" else SUITES[suite]
     if task_ids is not None:
@@ -329,7 +330,7 @@ def run_bench(
         for i, item in indexed:
             prompt = item["prompt"] if isinstance(item, dict) else item[0]
             expected = item["title"] if isinstance(item, dict) else item[1]
-            res = client.chat(model, prompt, effort=effort)
+            res = client.chat(model, prompt, effort=effort, max_tokens=max_tokens)
             rows.append(
                 {
                     **asdict(res),

@@ -60,6 +60,7 @@ def bench(
     ),
     limit: int = typer.Option(0, help="0 = all tasks in suite"),
     tasks: str = typer.Option("", help="comma task ids, e.g. 5,14,17 (overrides --limit)"),
+    max_tokens: int = typer.Option(4096, help="max_tokens per request (reasoning included)"),
     out_dir: Path = Path("results"),
 ) -> None:
     """Run tasks x efforts; write JSONL + Markdown report, print go/no-go."""
@@ -73,7 +74,8 @@ def bench(
 
     with _client() as c:
         rows, summaries, (verdict, reasons) = run_bench(
-            c, model, effort_list, limit=limit or None, task_ids=task_ids, suite=suite
+            c, model, effort_list, limit=limit or None, task_ids=task_ids, suite=suite,
+            max_tokens=max_tokens,
         )
 
     table = Table(title=f"Bench[{suite}]: {model}")
@@ -107,6 +109,7 @@ def bench(
         "",
         *[f"- {r}" for r in reasons],
         f"- model_mismatch after retries: {mismatches}/{len(rows)} (retried rows: {retried})",
+        f"- max_tokens={max_tokens}",
         "",
         "| effort | n | ok | passed | p50 s | p95 s | completion tok avg | reasoning tok avg |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",

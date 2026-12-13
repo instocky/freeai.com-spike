@@ -199,3 +199,23 @@ def test_run_bench_with_mock_transport():
     rows, summaries, _ = run_bench(client, "m", ["low"], limit=2)
     client.close()
     assert len(rows) == 2 and summaries[0].n == 2 and summaries[0].passed == 1
+
+
+def test_run_bench_forwards_max_tokens():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "model": "m",
+                "choices": [{"message": {"content": "1990"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 2},
+            },
+        )
+
+    client = FreeAIClient("k", transport=httpx.MockTransport(handler))
+    run_bench(client, "m", ["low"], limit=1, max_tokens=8192)
+    client.close()
+    assert seen["body"]["max_tokens"] == 8192
