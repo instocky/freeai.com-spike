@@ -80,6 +80,67 @@ def test_client_sends_reasoning_and_parses_usage():
     assert res.reasoning_tokens == 3 and res.finish_reason == "stop"
 
 
+def _mock_returning(models: list[str], calls: list[str]):
+    def handler(request: httpx.Request) -> httpx.Response:
+        m = models[min(len(calls), len(models) - 1)]
+        calls.append(m)
+        return httpx.Response(
+            200,
+            json={
+                "model": m,
+                "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 2},
+            },
+        )
+
+    return handler
+
+
+def test_model_mismatch_retries_then_succeeds():
+    calls: list[str] = []
+    sleeps: list[float] = []
+    client = FreeAIClient(
+        "k",
+        transport=httpx.MockTransport(
+            _mock_returning(["nemotron-3.5-lightning-free", "muse-ember-1.1"], calls)
+        ),
+        sleep_fn=sleeps.append,
+    )
+    res = client.chat("muse-ember-1.1", "hi", retry_delay_s=10.0)
+    client.close()
+    assert res.returned_model == "muse-ember-1.1"
+    assert res.attempts == 2 and not res.model_mismatch
+    assert sleeps == [10.0] and len(calls) == 2
+
+
+def test_model_mismatch_exhausts_retries():
+    calls: list[str] = []
+    sleeps: list[float] = []
+    client = FreeAIClient(
+        "k",
+        transport=httpx.MockTransport(_mock_returning(["other-model"], calls)),
+        sleep_fn=sleeps.append,
+    )
+    res = client.chat("muse-ember-1.1", "hi", retry_delay_s=10.0)
+    client.close()
+    assert res.attempts == 4  # 1 initial + 3 retries
+    assert res.model_mismatch and res.returned_model == "other-model"
+    assert sleeps == [10.0, 10.0, 10.0]
+
+
+def test_auto_route_not_retried_on_resolved_model():
+    calls: list[str] = []
+    sleeps: list[float] = []
+    client = FreeAIClient(
+        "k",
+        transport=httpx.MockTransport(_mock_returning(["muse-ember-1.1"], calls)),
+        sleep_fn=sleeps.append,
+    )
+    res = client.chat("auto/coding:free", "hi")
+    client.close()
+    assert res.attempts == 1 and not res.model_mismatch and sleeps == []
+
+
 def test_run_bench_with_mock_transport():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(

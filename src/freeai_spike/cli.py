@@ -93,12 +93,15 @@ def bench(
     jsonl_path.write_text(
         "\n".join(json.dumps(r, ensure_ascii=False) for r in rows), encoding="utf-8"
     )
+    mismatches = sum(1 for r in rows if r.get("model_mismatch"))
+    retried = sum(1 for r in rows if r.get("attempts", 1) > 1)
     lines = [
         f"# FreeAI bench — {model} — {stamp}",
         "",
         f"**Verdict: {verdict}**",
         "",
         *[f"- {r}" for r in reasons],
+        f"- model_mismatch after retries: {mismatches}/{len(rows)} (retried rows: {retried})",
         "",
         "| effort | n | ok | passed | p50 s | p95 s | completion tok avg | reasoning tok avg |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
