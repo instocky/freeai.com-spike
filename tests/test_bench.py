@@ -1,0 +1,97 @@
+import json
+
+import httpx
+
+from freeai_spike.bench import TASKS, percentile, run_bench, score, summarize, verdict
+from freeai_spike.client import ChatResult, FreeAIClient
+from freeai_spike.config import Settings
+
+
+def _res(ok=True, content="", latency=1.0, effort=None, error="", toks=10):
+    return ChatResult(
+        ok=ok, model="m", effort=effort, latency_s=latency, content=content,
+        completion_tokens=toks, error=error,
+    )
+
+
+def test_percentile():
+    assert percentile([], 95) == 0.0
+    assert percentile([1.0], 95) == 1.0
+    assert percentile([1, 2, 3, 4], 50) == 2.5
+    assert abs(percentile([1, 2, 3, 4], 95) - 3.85) < 1e-9
+
+
+def test_score():
+    assert score(_res(content="Ответ: 1990"), ["1990"])
+    assert score(_res(content="DEF is_prime"), ["def is_prime"])
+    assert not score(_res(content="нет"), ["1990"])
+    assert not score(_res(ok=False, content="1990", error="HTTP 500"), ["1990"])
+
+
+def test_summarize_and_verdict_no_go_on_errors():
+    rows = [
+        {"effort": "low", "ok": False, "passed": False, "latency_s": 40.0,
+         "completion_tokens": None, "error": "HTTP 400: bad effort"},
+        {"effort": "low", "ok": True, "passed": True, "latency_s": 1.0,
+         "completion_tokens": 10, "error": ""},
+    ]
+    summaries = summarize(rows)
+    assert summaries[0].success_rate == 0.5
+    v, reasons = verdict(summaries, rows)
+    assert v == "NO-GO"
+    assert any("effort 4xx" in r for r in reasons)
+
+
+def test_settings_reads_freeai_prefixed_env(monkeypatch):
+    monkeypatch.setenv("FREEAI_API_KEY", "test-key-123")
+    monkeypatch.setenv("FREEAI_BASE_URL", "https://example.test/v1")
+    s = Settings(_env_file=None)
+    assert s.api_key == "test-key-123"
+    assert s.base_url == "https://example.test/v1"
+
+
+def test_tasks_count():
+    assert len(TASKS) == 20
+
+
+def test_client_sends_reasoning_and_parses_usage():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "model": "muse-ember-1.1",
+                "choices": [{"message": {"content": "1990"}, "finish_reason": "stop"}],
+                "usage": {
+                    "prompt_tokens": 5,
+                    "completion_tokens": 7,
+                    "completion_tokens_details": {"reasoning_tokens": 3},
+                },
+            },
+        )
+
+    client = FreeAIClient("test-key", transport=httpx.MockTransport(handler))
+    res = client.chat("muse-ember-1.1", "37*48+214", effort="high")
+    client.close()
+    assert seen["body"]["reasoning"] == {"effort": "high"}
+    assert res.ok and res.content == "1990" and res.completion_tokens == 7
+    assert res.reasoning_tokens == 3 and res.finish_reason == "stop"
+
+
+def test_run_bench_with_mock_transport():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "model": "m",
+                "choices": [{"message": {"content": "1990 def is_prime"}}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 2},
+            },
+        )
+
+    client = FreeAIClient("k", transport=httpx.MockTransport(handler))
+    rows, summaries, _ = run_bench(client, "m", ["low"], limit=2)
+    client.close()
+    assert len(rows) == 2 and summaries[0].n == 2 and summaries[0].passed == 1
