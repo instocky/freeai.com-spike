@@ -8,7 +8,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from freeai_spike.bench import EFFORTS, TARGET_MODELS, run_bench
+from freeai_spike.bench import EFFORTS, SUITES, TARGET_MODELS, run_bench
 from freeai_spike.client import FreeAIClient
 from freeai_spike.config import Settings
 
@@ -55,7 +55,8 @@ def probe(model: str = "muse-ember-1.1") -> None:
 def bench(
     model: str = "muse-ember-1.1",
     efforts: str = ",".join(EFFORTS),
-    limit: int = typer.Option(0, help="0 = all 20 tasks"),
+    suite: str = typer.Option("programming", help=f"task suite: {', '.join(SUITES)}"),
+    limit: int = typer.Option(0, help="0 = all tasks in suite"),
     tasks: str = typer.Option("", help="comma task ids, e.g. 5,14,17 (overrides --limit)"),
     out_dir: Path = Path("results"),
 ) -> None:
@@ -65,13 +66,15 @@ def bench(
     bad = [e for e in effort_list if e not in EFFORTS]
     if bad:
         raise typer.BadParameter(f"unknown efforts: {bad}, allowed: {EFFORTS}")
+    if suite not in SUITES:
+        raise typer.BadParameter(f"unknown suite: {suite}, allowed: {list(SUITES)}")
 
     with _client() as c:
         rows, summaries, (verdict, reasons) = run_bench(
-            c, model, effort_list, limit=limit or None, task_ids=task_ids
+            c, model, effort_list, limit=limit or None, task_ids=task_ids, suite=suite
         )
 
-    table = Table(title=f"Bench: {model}")
+    table = Table(title=f"Bench[{suite}]: {model}")
     for col in ("effort", "n", "ok", "passed", "p50 s", "p95 s", "compl.tok", "reason.tok"):
         table.add_column(col)
     for s in summaries:
@@ -96,7 +99,7 @@ def bench(
     mismatches = sum(1 for r in rows if r.get("model_mismatch"))
     retried = sum(1 for r in rows if r.get("attempts", 1) > 1)
     lines = [
-        f"# FreeAI bench — {model} — {stamp}",
+        f"# FreeAI bench [{suite}] — {model} — {stamp}",
         "",
         f"**Verdict: {verdict}**",
         "",

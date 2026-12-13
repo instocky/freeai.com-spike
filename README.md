@@ -11,7 +11,8 @@ uv sync
 Copy-Item .env.example .env   # вписать FREEAI_API_KEY, .env в git не попадает
 uv run freeai-spike probe     # список моделей + smoke по целевым роутам + effort low/max
 uv run freeai-spike bench --limit 5            # быстрый прогон: 5 задач x 4 effort
-uv run freeai-spike bench                      # полный: 20 задач x low/medium/high/max
+uv run freeai-spike bench                      # полный: 20 программных задач x low/medium/high/max
+uv run freeai-spike bench --suite mixed        # старый смешанный сет (арифметика/факты/код)
 uv run freeai-spike bench --model auto/coding:free --efforts low,high
 ```
 

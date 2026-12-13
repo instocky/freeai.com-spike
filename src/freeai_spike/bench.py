@@ -38,6 +38,66 @@ TASKS: list[tuple[str, list[str]]] = [
     ("Три друга: А старше Б, Б старше В. Кто младший? Ответь именем.", ["в"]),
 ]
 
+# Programming suite: code/SQL/tooling tasks, scored by required substrings.
+# Prompts name the required construct explicitly where scoring checks it.
+PROGRAMMING_TASKS: list[tuple[str, list[str]]] = [
+    ("Напиши Python-функцию is_prime(n), возвращающую True для простых. Только код.", ["def is_prime"]),
+    (
+        "Напиши Python-функцию fib(n) через functools.lru_cache. Только код.",
+        ["def fib", "lru_cache"],
+    ),
+    (
+        "Напиши Python-функцию two_sum(nums, target): индексы двух чисел, дающих target, через словарь. Только код.",
+        ["def two_sum"],
+    ),
+    ("Напиши Python binary_search(sorted_list, x) с возвратом индекса или -1. Только код.", ["def binary_search"]),
+    ("Напиши Python-функцию flatten(nested): плоский список из вложенного списка любой глубины, без библиотек. Только код.", ["def flatten"]),
+    ("Напиши Python merge_sort(arr) рекурсивно. Только код.", ["def merge_sort"]),
+    ("Напиши Python-функцию is_palindrome(s), игнорируя регистр. Только код.", ["def is_palindrome"]),
+    (
+        "Напиши Python-функцию fizzbuzz(n): список от 1 до n, Fizz/Buzz/FizzBuzz. Только код.",
+        ["def fizzbuzz"],
+    ),
+    (
+        "Напиши Python-декоратор retry(times=3) с повторением при исключении. Только код.",
+        ["def retry", "except"],
+    ),
+    (
+        "Напиши async def fetch_urls(urls), параллельно собирающий ответы через asyncio.gather. Только код.",
+        ["async def fetch_urls", "gather"],
+    ),
+    (
+        "Напиши pytest-тесты для is_prime: как минимум 3 assert на простые и составные числа. Только код.",
+        ["def test_", "assert"],
+    ),
+    ("Напиши функцию debounce(fn, ms) на JavaScript. Только код.", ["debounce"]),
+    (
+        "SQL одной строкой: топ-5 клиентов по сумме заказов из orders(customer_id, amount).",
+        ["group by", "order by", "limit 5"],
+    ),
+    (
+        "SQL одной строкой CREATE TABLE orders с колонками id, customer_id, amount, created_at.",
+        ["create table"],
+    ),
+    ("Напиши regex на email одной строкой.", ["@", "."]),
+    ("Команда git: отменить последний коммит, сохранив изменения в индексе. Только команда.", ["git reset --soft"]),
+    (
+        "Dockerfile для Python+FastAPI приложения app.py на порту 8000, 3-4 строки.",
+        ["from python", "8000"],
+    ),
+    (
+        "Что не так в def f(x=[]): x.append(1); return x при повторных вызовах? Две фразы: причина и фикс через дефолт.",
+        ["none"],
+    ),
+    ("Средняя сложность quicksort в Big O. Только обозначение.", ["n log n"]),
+    ("Объясни в 2 предложениях, чем deadlock отличается от livelock.", ["deadlock", "livelock"]),
+]
+
+SUITES: dict[str, list[tuple[str, list[str]]]] = {
+    "mixed": TASKS,
+    "programming": PROGRAMMING_TASKS,
+}
+
 
 def score(result: ChatResult, expected: list[str]) -> bool:
     if not result.ok:
@@ -135,11 +195,13 @@ def run_bench(
     efforts: list[str],
     limit: int | None = None,
     task_ids: list[int] | None = None,
+    suite: str = "mixed",
 ) -> tuple[list[dict], list[EffortSummary], tuple[str, list[str]]]:
+    pool = SUITES[suite]
     if task_ids is not None:
-        indexed = [(i, TASKS[i]) for i in task_ids]
+        indexed = [(i, pool[i]) for i in task_ids]
     else:
-        indexed = list(enumerate(TASKS[:limit] if limit else TASKS))
+        indexed = list(enumerate(pool[:limit] if limit else pool))
     rows: list[dict] = []
     for effort in efforts:
         for i, (prompt, expected) in indexed:

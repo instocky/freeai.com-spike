@@ -2,7 +2,16 @@ import json
 
 import httpx
 
-from freeai_spike.bench import TASKS, percentile, run_bench, score, summarize, verdict
+from freeai_spike.bench import (
+    PROGRAMMING_TASKS,
+    SUITES,
+    TASKS,
+    percentile,
+    run_bench,
+    score,
+    summarize,
+    verdict,
+)
 from freeai_spike.client import ChatResult, FreeAIClient
 from freeai_spike.config import Settings
 
@@ -52,6 +61,9 @@ def test_settings_reads_freeai_prefixed_env(monkeypatch):
 
 def test_tasks_count():
     assert len(TASKS) == 20
+    assert len(PROGRAMMING_TASKS) == 20
+    assert SUITES["mixed"] is TASKS and SUITES["programming"] is PROGRAMMING_TASKS
+    assert all(expected for _, expected in PROGRAMMING_TASKS)
 
 
 def test_client_sends_reasoning_and_parses_usage():
